@@ -23,6 +23,8 @@ interface IMidnightController {
 
     function midnight_setStrategy(address strategy, bool enabled) external;
 
+    function midnight_setTakeBuffer(address buffer) external;
+
     function midnight_cancelOfferGroup(bytes32 group) external;
 
     function midnight_disableMake(bytes32 marketId) external;
@@ -90,5 +92,7 @@ interface IMidnightController {
     function midnight_isStrategyEnabled(address strategy) external view returns (bool enabled);
 
     function midnight_midnight() external view returns (address);
+
+    function midnight_takeBuffer() external view returns (address);
 
 }

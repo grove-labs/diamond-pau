@@ -29,6 +29,8 @@ import {
 
 import { MockERC20Decimals } from "../../mocks/Mocks.sol";
 
+import { MidnightTakeBuffer } from "../../mocks/MidnightTakeBuffer.sol";
+
 import { Integration_TestBase } from "../TestBase.t.sol";
 
 interface IControllerLike {
@@ -91,6 +93,12 @@ interface IControllerLike {
     function isStrategyEnabled(address strategy) external view returns (bool);
 
     function midnight() external view returns (address);
+
+    function proxy() external view returns (address);
+
+    function setTakeBuffer(address buffer) external;
+
+    function takeBuffer() external view returns (address);
 
     function updateIntegrations(bytes32[] memory integrationIds) external;
 
@@ -238,6 +246,8 @@ contract Controller_MidnightFacet_Tests is Integration_TestBase {
 
     address internal facetAddress;
 
+    address internal takeBuffer;
+
     function setUp() external {
         controller = IControllerLike(_deploy());
 
@@ -260,7 +270,7 @@ contract Controller_MidnightFacet_Tests is Integration_TestBase {
 
         vm.label(facet, "MidnightFacet");
 
-        IEnumerableIntegrations.Wire[] memory wires = new IEnumerableIntegrations.Wire[](16);
+        IEnumerableIntegrations.Wire[] memory wires = new IEnumerableIntegrations.Wire[](18);
 
         wires[0] = IEnumerableIntegrations.Wire(
             IControllerLike.setMarketConfig.selector,
@@ -342,6 +352,16 @@ contract Controller_MidnightFacet_Tests is Integration_TestBase {
             IMidnightFacet.isStrategyEnabled.selector
         );
 
+        wires[16] = IEnumerableIntegrations.Wire(
+            IControllerLike.setTakeBuffer.selector,
+            IMidnightFacet.setTakeBuffer.selector
+        );
+
+        wires[17] = IEnumerableIntegrations.Wire(
+            IControllerLike.takeBuffer.selector,
+            IMidnightFacet.takeBuffer.selector
+        );
+
         IEnumerableIntegrations.Config memory config = IEnumerableIntegrations.Config(facet, wires);
 
         vm.prank(beaconAdmin);
@@ -352,6 +372,11 @@ contract Controller_MidnightFacet_Tests is Integration_TestBase {
 
         vm.prank(admin);
         controller.updateIntegrations(integrationIds);
+
+        takeBuffer = address(new MidnightTakeBuffer(midnight, proxy));
+
+        vm.prank(admin);
+        controller.setTakeBuffer(takeBuffer);
 
         _setStrategy(strategy, true);
     }
@@ -393,6 +418,33 @@ contract Controller_MidnightFacet_Tests is Integration_TestBase {
         assertEq(config.maxSellYield,     maxSellYield);
         assertEq(config.maxContinuousFee, maxContinuousFee);
         assertEq(config.maxLossFactor,    maxLossFactor);
+    }
+
+    function _clearTakeBuffer() internal {
+        bytes32 location =
+            keccak256(abi.encode(uint256(keccak256("sky.pau.storage.MidnightFacet.v1")) - 1)) & ~bytes32(uint256(0xff));
+
+        bytes32 buffer = bytes32(uint256(uint160(controller.takeBuffer())));
+
+        assertNotEq(buffer, bytes32(0));
+
+        bytes32 slot;
+        uint256 matches;
+
+        for (uint256 i; i < 8; ++i) {
+            bytes32 candidate = bytes32(uint256(location) + i);
+
+            if (vm.load(address(controller), candidate) == buffer) {
+                slot = candidate;
+                ++matches;
+            }
+        }
+
+        assertEq(matches, 1);
+
+        vm.store(address(controller), slot, bytes32(0));
+
+        assertEq(controller.takeBuffer(), address(0));
     }
 
     /**********************************************************************************************/
@@ -941,6 +993,18 @@ contract Controller_MidnightFacet_Tests is Integration_TestBase {
         );
     }
 
+    function test_setMarketConfig_takeBufferNotSet() external {
+        _mockToMarket(_market());
+
+        _clearTakeBuffer();
+
+        vm.expectRevert(bytes(""));
+        vm.prank(admin);
+        controller.setMarketConfig(
+            _market(), TICK_99, TICK_98, MIN_BUY_YIELD, MAX_SELL_YIELD, CONTINUOUS_FEE, 0, 0
+        );
+    }
+
     function test_setMarketConfig() external {
         _mockToMarket(_market());
 
@@ -994,6 +1058,25 @@ contract Controller_MidnightFacet_Tests is Integration_TestBase {
 
         _assertConfig(_marketId(), 0, TICK_98, 0, MAX_SELL_YIELD, 0, 0);
         _assertMarketConfig(_marketId(), 0, marketMaturity, loanToken);
+    }
+
+    function test_setMarketConfig_approvesLoanToken() external {
+        assertEq(MidnightTakeBuffer.approve.selector, bytes4(keccak256("approve(address)")));
+
+        _mockToMarket(_market());
+
+        assertEq(IERC20Mock(loanToken).allowance(takeBuffer, proxy),    0);
+        assertEq(IERC20Mock(loanToken).allowance(takeBuffer, midnight), 0);
+
+        vm.expectCall(takeBuffer, abi.encodeCall(MidnightTakeBuffer.approve, (loanToken)));
+
+        vm.prank(admin);
+        controller.setMarketConfig(
+            _market(), TICK_99, TICK_98, MIN_BUY_YIELD, MAX_SELL_YIELD, CONTINUOUS_FEE, 0, 0
+        );
+
+        assertEq(IERC20Mock(loanToken).allowance(takeBuffer, proxy),    type(uint256).max);
+        assertEq(IERC20Mock(loanToken).allowance(takeBuffer, midnight), type(uint256).max);
     }
 
     function test_setMarketConfig_perMarket() external {
@@ -1050,13 +1133,98 @@ contract Controller_MidnightFacet_Tests is Integration_TestBase {
 
         Vm.Log[] memory logs = vm.getRecordedLogs();
 
-        assertEq(logs.length,       1);
-        assertEq(logs[0].emitter,   address(controller));
-        assertEq(logs[0].topics[0], IMidnightFacet.MidnightMarketConfigSet.selector);
-        assertEq(logs[0].topics[1], _marketId());
+        uint256 controllerLogs;
+
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].emitter != address(controller)) continue;
+
+            ++controllerLogs;
+
+            assertEq(logs[i].topics[0], IMidnightFacet.MidnightMarketConfigSet.selector);
+            assertEq(logs[i].topics[1], _marketId());
+        }
+
+        assertEq(controllerLogs, 1);
 
         _assertMarketConfig(_marketId(), 0, marketMaturity, loanToken);
     }
+
+    /**********************************************************************************************/
+    /*** setTakeBuffer Tests                                                                    ***/
+    /**********************************************************************************************/
+
+    function test_setTakeBuffer_reentrancy() external {
+        _setEntered(address(controller));
+        vm.expectRevert(ReentrancyGuard.ReentrancyGuardReentrantCall.selector);
+        controller.setTakeBuffer(takeBuffer);
+    }
+
+    function test_setTakeBuffer_unauthorized() external {
+        vm.expectRevert(abi.encodeWithSignature(
+            "AccessControlUnauthorizedAccount(address,bytes32)",
+            address(this),
+            DEFAULT_ADMIN_ROLE
+        ));
+        controller.setTakeBuffer(takeBuffer);
+    }
+
+    function test_setTakeBuffer_zeroAddress() external {
+        vm.expectRevert("MidnightFacet/zero-take-buffer");
+        vm.prank(admin);
+        controller.setTakeBuffer(address(0));
+    }
+
+    function test_setTakeBuffer_proxyMismatch() external {
+        address buffer = address(new MidnightTakeBuffer(midnight, makeAddr("otherProxy")));
+
+        vm.expectRevert("MidnightFacet/invalid-take-buffer-proxy");
+        vm.prank(admin);
+        controller.setTakeBuffer(buffer);
+    }
+
+    function test_setTakeBuffer_midnightMismatch() external {
+        address buffer =
+            address(new MidnightTakeBuffer(makeAddr("otherMidnight"), controller.proxy()));
+
+        vm.expectRevert("MidnightFacet/invalid-take-buffer-midnight");
+        vm.prank(admin);
+        controller.setTakeBuffer(buffer);
+    }
+
+    function test_setTakeBuffer_swappedConstructorArguments() external {
+        address buffer = address(new MidnightTakeBuffer(controller.proxy(), midnight));
+
+        vm.expectRevert("MidnightFacet/invalid-take-buffer-proxy");
+        vm.prank(admin);
+        controller.setTakeBuffer(buffer);
+    }
+
+    function test_setTakeBuffer() external {
+        assertEq(IMidnightFacet.setTakeBuffer.selector, bytes4(keccak256("setTakeBuffer(address)")));
+        assertEq(IMidnightFacet.takeBuffer.selector,    bytes4(keccak256("takeBuffer()")));
+
+        assertEq(
+            IMidnightFacet.MidnightTakeBufferSet.selector,
+            keccak256("MidnightTakeBufferSet(address)")
+        );
+
+        address newBuffer = address(new MidnightTakeBuffer(midnight, controller.proxy()));
+
+        assertEq(controller.takeBuffer(), takeBuffer);
+
+        vm.record();
+
+        vm.expectEmit(address(controller));
+        emit IMidnightFacet.MidnightTakeBufferSet(newBuffer);
+
+        vm.prank(admin);
+        controller.setTakeBuffer(newBuffer);
+
+        _assertReentrancyGuardWrittenToTwice(address(controller));
+
+        assertEq(controller.takeBuffer(), newBuffer);
+    }
+
     /**********************************************************************************************/
     /*** Rate Limit Key Tests                                                                   ***/
     /**********************************************************************************************/
@@ -1133,7 +1301,7 @@ contract Controller_MidnightFacet_Tests is Integration_TestBase {
         IEnumerableIntegrations.Wire[] memory wires =
             IEnumerableIntegrations(address(controller)).getConfig("MIDNIGHT_FACET").wires;
 
-        assertEq(wires.length, 20);
+        assertEq(wires.length, 22);
 
         bytes4[2] memory forbidden = [
             IMidnightForbidden.supplyCollateral.selector,
@@ -3341,7 +3509,7 @@ contract MidnightWiring_IntegrationTests is Integration_TestBase {
     bytes32 internal constant INTEGRATION = "MIDNIGHT_FACET";
 
     // Bumping this is the step that forces a new controller alias to be paired below.
-    uint256 internal constant WIRE_COUNT = 20;
+    uint256 internal constant WIRE_COUNT = 22;
 
     address internal midnight = makeAddr("midnight");
 
@@ -3429,6 +3597,12 @@ contract MidnightWiring_IntegrationTests is Integration_TestBase {
 
         calls[19]     = IMidnightController.midnight_isStrategyEnabled.selector;
         delegates[19] = IMidnightFacet.isStrategyEnabled.selector;
+
+        calls[20]     = IMidnightController.midnight_setTakeBuffer.selector;
+        delegates[20] = IMidnightFacet.setTakeBuffer.selector;
+
+        calls[21]     = IMidnightController.midnight_takeBuffer.selector;
+        delegates[21] = IMidnightFacet.takeBuffer.selector;
     }
 
     // The periphery calls these two by selector, so they are pinned to literals, not derived.
@@ -3575,7 +3749,7 @@ contract MidnightWiring_IntegrationTests is Integration_TestBase {
         Market memory market = Market({
             chainId          : block.chainid,
             midnight         : midnight,
-            loanToken        : makeAddr("loanToken"),
+            loanToken        : address(new MockERC20Decimals("Loan Token", "LOAN", 6)),
             collateralParams : new CollateralParams[](0),
             maturity         : block.timestamp + 180 days,
             rcfThreshold     : 0,
@@ -3601,7 +3775,12 @@ contract MidnightWiring_IntegrationTests is Integration_TestBase {
             abi.encode(market)
         );
 
+        address buffer = address(
+            new MidnightTakeBuffer(midnight, IController(payable(controller)).proxy())
+        );
+
         vm.startPrank(admin);
+        alias_.midnight_setTakeBuffer(buffer);
         alias_.midnight_setMarketConfig(market, 1, 2, 0, 1, 0, 0, 1);
         alias_.midnight_setStrategy(callback, true);
         limits.setRateLimitData(strategyKey, 1, 0);

@@ -1062,7 +1062,7 @@ library BeaconConfig {
      * @param  facet  Address of the deployed MidnightFacet contract.
      */
     function setMidnightIntegration(address beacon, address facet) internal {
-        IEnumerableIntegrations.Wire[] memory wires = new IEnumerableIntegrations.Wire[](20);
+        IEnumerableIntegrations.Wire[] memory wires = new IEnumerableIntegrations.Wire[](22);
 
         wires[0] = IEnumerableIntegrations.Wire(
             IMidnightController.midnight_setMarketConfig.selector,
@@ -1162,6 +1162,16 @@ library BeaconConfig {
         wires[19] = IEnumerableIntegrations.Wire(
             IMidnightController.midnight_isStrategyEnabled.selector,
             IMidnightFacet.isStrategyEnabled.selector
+        );
+
+        wires[20] = IEnumerableIntegrations.Wire(
+            IMidnightController.midnight_setTakeBuffer.selector,
+            IMidnightFacet.setTakeBuffer.selector
+        );
+
+        wires[21] = IEnumerableIntegrations.Wire(
+            IMidnightController.midnight_takeBuffer.selector,
+            IMidnightFacet.takeBuffer.selector
         );
 
         IEnumerableIntegrations.Config memory config = IEnumerableIntegrations.Config({

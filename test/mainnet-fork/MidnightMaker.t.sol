@@ -1232,7 +1232,7 @@ contract MainnetController_MidnightMaker_RateLimit_Tests is Midnight_Maker_TestB
         uint256[5] memory before = _limits();
         uint256[5] memory spent;
 
-        spent[BUY] = _buy(_offer(false, TICK_98, units), units, type(uint256).max);
+        spent[BUY] = _buy(_offer(false, TICK_98, units), units, _proxyBalance());
         if (check) _assertSpent(before, spent);
 
         before = _limits();
