@@ -35,9 +35,11 @@ interface IMidnightFacet is IFacet {
      *         and the continuous fee crystallized over the remaining term are inside the
      *         comparison. They tighten towards par as maturity approaches, so at maturity a sell
      *         only clears at par. `minBuyYield == 0` still bars paying above what a unit returns.
-     * @dev    `maxMakeOfferSize` caps the loan token a single fill may move, in either direction,
-     *         and `maxMakeOfferSize == 0` disables making. Maturity and loan token are copied from
-     *         the `Market` that produced the id, and `toId` commits to every field, so neither can
+     * @dev    `maxMakeOfferSize` caps the loan token amount reported as `assets` for each maker
+     *         fill, and `maxMakeOfferSize == 0` disables making. On a maker sell both sell rate
+     *         limits are charged on the full balance swept to the proxy, which can include loan
+     *         token the strategy already held. Maturity and loan token are copied from the
+     *         `Market` that produced the id, and `toId` commits to every field, so neither can
      *         disagree with the market they describe. They are stored rather than read per fill
      *         because `toMarket` resolves the config from contract code.
      * @param  maxBuyTick       Highest offer tick a buy may pay.
@@ -47,7 +49,7 @@ interface IMidnightFacet is IFacet {
      * @param  maxContinuousFee Highest market continuous fee a buy tolerates (centi-basis points
      *                          a year).
      * @param  maxLossFactor    Highest market loss factor a buy tolerates.
-     * @param  maxMakeOfferSize Largest loan token amount a single fill may move.
+     * @param  maxMakeOfferSize Largest loan token amount a maker fill may report as `assets`.
      * @param  maturity         Market maturity, used to price the remaining term on a fill.
      * @param  loanToken        Market loan token, the asset a fill is funded in.
      */
