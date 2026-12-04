@@ -51,7 +51,8 @@ interface IOnSellLike {
 
 }
 
-// Takers call the singleton directly, so no code of ours runs on the exit leg.
+// Takers call the singleton directly; on a maker fill `Midnight.take` calls the strategy, which
+// calls `midnight_fundFill`, so our code still runs.
 interface ITakeLike {
 
     function take(
