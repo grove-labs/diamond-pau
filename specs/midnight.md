@@ -118,9 +118,9 @@ called back from inside Midnight's `take`. Purpose: fixed-rate yield on idle loa
   market and nothing else; only the admin enables it again, with `setStrategy`)
 - **External calls:** none
 
-### `setMarketConfig(Market market, uint16 maxBuyTick, uint16 minSellTick, uint16 minBuyYield, uint16 maxSellYield, uint16 maxContinuousFee, uint128 maxLossFactor, uint256 maxMakeOfferSize)`
-- **Role:** DEFAULT_ADMIN_ROLE. **Value direction:** config (onboards a market; `minSellTick != 0`;
-  `maxMakeOfferSize != 0` enables making and caps each fill); every call restates every field
+### `setMarketConfig(bytes32 marketId, uint16 maxBuyTick, uint16 minSellTick, uint16 minBuyYield, uint16 maxSellYield, uint16 maxContinuousFee, uint128 maxLossFactor)`
+- **Role:** DEFAULT_ADMIN_ROLE. **Value direction:** config (onboards a market; `minSellTick != 0`);
+  every call restates every field
 - **External calls:** `toMarket(marketId)` (view), which reverts unless the market exists on
   Midnight, then `approve(loanToken)` on the take buffer, before the config is stored; that call
   reverts without a reason while the take buffer is unset
