@@ -653,15 +653,7 @@ contract MidnightFacet is IMidnightFacet, Facet {
         _decreaseRateLimit(getStrategyBuyRateLimitKey(msg.sender, marketId), assets);
         _decreaseRateLimit(getBuyRateLimitKey(marketId),                     assets);
 
-        bytes memory returnData = IALMProxy(_getSharedControllerStorage().proxy).doCall(
-            config.loanToken,
-            abi.encodeCall(IERC20Like.transfer, (msg.sender, assets))
-        );
-
-        require(
-            returnData.length == 0 || (returnData.length == 32 && abi.decode(returnData, (bool))),
-            "MidnightFacet/transfer-failed"
-        );
+        _transfer(_getSharedControllerStorage().proxy, config.loanToken, msg.sender, assets);
 
         emit MidnightFillFunded(marketId, msg.sender, true, assets, units);
     }
