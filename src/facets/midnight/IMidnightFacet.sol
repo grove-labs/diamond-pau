@@ -112,8 +112,8 @@ interface IMidnightFacet is IFacet {
      * @param  maxContinuousFee Highest market continuous fee a buy tolerates (centi-basis points
      *                          a year).
      * @param  maxLossFactor    Highest market loss factor a buy tolerates.
-     * @param  maxMakeOfferSize Largest loan token amount a single fill may move; zero disables
-     *                          making.
+     * @param  maxMakeOfferSize Largest loan token amount a maker fill may report as `assets`;
+     *                          zero disables making.
      */
     event MidnightMarketConfigSet(
         bytes32 indexed marketId,
@@ -352,8 +352,8 @@ interface IMidnightFacet is IFacet {
      *                          a year).
      * @param  maxLossFactor    Highest market loss factor a buy tolerates (fraction of
      *                          `type(uint128).max`).
-     * @param  maxMakeOfferSize Largest loan token amount a single fill may move; zero disables
-     *                          making.
+     * @param  maxMakeOfferSize Largest loan token amount a maker fill may report as `assets`;
+     *                          zero disables making.
      */
     function setMarketConfig(
         Market calldata market,
