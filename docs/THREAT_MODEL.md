@@ -90,6 +90,7 @@ Rate limit keys (hash of function identifier + address) act as an implicit white
 | **Maple**     | Permissioned pools with slower dynamics                                                                                                                                                                                                         |
 | **Aave V4**   | All spoke/hub contracts are proxies upgradeable by Aave governance; withdrawals blockable via reserve pause or hub-side spoke halt/deactivation; hub reinvestment controller can deploy idle liquidity, reducing immediately withdrawable funds |
 | **Morpho Midnight** | Singleton is immutable and holds no admin over positions, but its `configurator` appoints a `feeSetter` who can move any market's settlement and continuous fees within hard-coded ceilings; lender losses are socialized through a monotone `lossFactor`; redemption is first come first served out of a shared repayment pool; makers' offer callbacks execute inside the proxy's own `take` |
+| **Swap**      | There is no explicit ACL check for `SwapAssetFacet.completeSwap` so it can be called by any account that is enabled as a counterpart for a swap direction, via rate limits.                                                                     |
 
 ### External Protocol Risks
 
