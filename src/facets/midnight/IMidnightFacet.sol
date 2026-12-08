@@ -179,8 +179,8 @@ interface IMidnightFacet is IFacet {
     /**
      * @notice Buys credit units by taking one maker's sell offer on a Midnight market.
      * @dev    The offer must name the configured Midnight venue, hash to `marketId`, be a sell
-     *         offer, price at or below the configured `maxBuyTick` minus the current settlement
-     *         fee, and clear `minBuyYield` once the settlement fee and the continuous fee for the
+     *         offer whose price plus the settlement fee does not exceed the price for `maxBuyTick`,
+     *         and clear `minBuyYield` once the settlement fee and the continuous fee for the
      *         remaining term are counted in. Reverts if the market's continuous fee or loss factor
      *         exceeds the configured tolerances, if the market has never been touched on
      *         Midnight, or while the take buffer is unset. Midnight pulls the payment from the take
@@ -305,9 +305,9 @@ interface IMidnightFacet is IFacet {
     /**
      * @notice Sells credit units by taking one maker's buy offer on a Midnight market.
      * @dev    The offer must name the configured Midnight venue, hash to `marketId`, be a buy
-     *         offer, price at or above the configured `minSellTick` plus the current settlement
-     *         fee, and give up no more than `maxSellYield` measured on the proceeds net of that
-     *         fee. Units are capped at the proxy's live credit, and a position with none left to
+     *         offer whose price net of the settlement fee is at least the price for `minSellTick`,
+     *         and give up no more than `maxSellYield` measured on those net proceeds.
+     *         Units are capped at the proxy's live credit, and a position with none left to
      *         sell reverts, as does any sell while the take buffer is unset. Midnight pays the take
      *         buffer, which then returns its whole balance to the proxy. The sell rate limit is
      *         decreased by the buffer's balance delta, which must equal the assets Midnight

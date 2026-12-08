@@ -8,6 +8,9 @@ dependencies: []
 
 # Midnight Integration Spec
 
+This spec covers the full Midnight integration: taker mode lands in diamond-pau #5, maker mode
+(`fundFill`, `maxMakeOfferSize`, strategies, ratifier) in #6.
+
 ## Summary
 
 MidnightFacet lets the ALMProxy lend in Morpho Midnight fixed-term markets: as a taker it buys
