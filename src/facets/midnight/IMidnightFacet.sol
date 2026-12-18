@@ -257,25 +257,31 @@ interface IMidnightFacet is IFacet {
      *         the market's live continuous fee, and price at or below the stricter of the
      *         configured entry tick and entry yield, the yield priced at that live fee. On a sell
      *         Midnight has paid the proceeds to the caller, which approves the proxy for its whole
-     *         loan-token balance. That balance must cover `assets`, must price at or above the
-     *         stricter of the configured exit tick and exit yield, and is pulled into the proxy;
-     *         the fill must also leave the proxy free of debt on the market, which is what stops
-     *         an exit from opening a short.
+     *         loan-token balance. The reported `assets` must price at or above the stricter of the
+     *         configured exit tick and exit yield, and the caller's balance must cover it. The
+     *         balance, not `assets`, is what the sell rate limits are charged and what is pulled
+     *         into the proxy. The fill must also leave the proxy free of debt on the market, which
+     *         is what stops an exit from opening a short.
      * @dev    In both directions `assets` must not exceed the market's `maxMakeOfferSize`, which
      *         caps each fill rather than an offer's total size.
-     * @dev    `pendingFee` only ever tightens the exit bound. It is clamped to the fee the proxy's
-     *         position actually carries, read back from the venue, so a caller cannot widen its own
-     *         floor by overstating the lien it sheds.
+     * @dev    On a sell the exit bound uses the lesser of `pendingFee` per unit and the fee per
+     *         unit the proxy's position still carries, read back from the venue. That cap does not
+     *         stop an overstated fee: a nested fill that adds credit at a higher fee per unit before
+     *         `onSell` raises the carried rate, and a too-high reported fee then gives a lower
+     *         floor. The floor trusts the strategy to forward Midnight's value, and a malicious
+     *         Midnight is outside the price checks, as on the taker legs.
      * @dev    A fill decreases two keys for its direction, the caller's strategy key first and then
      *         the per-market key it shares with the taker legs, by `assets` on a buy and by the
      *         caller's balance on a sell. Neither direction restores anything.
      * @param  marketId   Identifier of the Midnight market.
      * @param  buying     True when the proxy is the buyer, so the fill is an entry.
-     * @param  assets     Loan token the settlement moves, as reported by the caller. On a sell it
-     *                    is only a lower bound on the caller's balance, which is what is used.
+     * @param  assets     Loan token the settlement moves, as reported by the caller. On a sell the
+     *                    price floors are checked on it and the caller's balance must be at least
+     *                    it; the balance is what is metered and pulled.
      * @param  units      Credit units the fill moves for the proxy, as reported by the caller.
      * @param  pendingFee Pending fee the fill adds on a buy or sheds on a sell, as reported by the
-     *                    caller. Used only on a sell, and only as far as the venue corroborates it.
+     *                    caller. Used only on a sell, capped by the fee per unit the position
+     *                    carries after the fill.
      */
     function fundFill(
         bytes32 marketId,
@@ -339,9 +345,10 @@ interface IMidnightFacet is IFacet {
      *         `minSellTick` and `maxSellYield` are non-zero, `maxContinuousFee` is within
      *         Midnight's ceiling, `maxMakeOfferSize` is at most `type(uint128).max` (Midnight
      *         moves at most that much in one fill), and, checked last, the market exists on
-     *         Midnight, so a mistyped or uncreated market fails in the spell. Also reverts while
-     *         the take buffer is unset, since it approves the market's loan token on the take
-     *         buffer. Setting `maxBuyTick` to zero blocks new entries while leaving exits open,
+     *         Midnight, so a mistyped or uncreated market fails in the spell, and the market
+     *         Midnight returns for the id names the configured venue and hashes to the id, as on
+     *         `redeem`. Also reverts while the take buffer is unset, since it approves the
+     *         market's loan token on the take buffer. Setting `maxBuyTick` to zero blocks new entries while leaving exits open,
      *         and setting `maxMakeOfferSize` to zero disables making.
      * @param  market           Full market config; its id is derived here.
      * @param  maxBuyTick       Highest offer tick a buy may pay (fee-adjusted at call time).
@@ -384,6 +391,9 @@ interface IMidnightFacet is IFacet {
      * @dev    `fundFill` only accepts a caller enabled here, and `isCallbackAllowed` answers
      *         false for any other callback. Enabling does not onboard the strategy on a market:
      *         its strategy keys for that market still have to be set.
+     * @dev    Enabling reverts on the zero address and on a strategy whose `proxy()` is not the
+     *         ALMProxy or whose `midnight()` is not the Midnight singleton. Disabling checks
+     *         nothing, so it works on any address.
      * @param  strategy Funding strategy to enable or disable.
      * @param  enabled  Whether the strategy may settle fills.
      */

@@ -1488,10 +1488,12 @@ contract MidnightOverReportingStrategy {
 
     bytes32 public constant CALLBACK_SUCCESS = keccak256("morpho.midnight.callbackSuccess");
 
+    address public immutable midnight;
     address public immutable proxy;
     address public immutable controller;
 
-    constructor(address proxy_, address controller_) {
+    constructor(address midnight_, address proxy_, address controller_) {
+        midnight   = midnight_;
         proxy      = proxy_;
         controller = controller_;
     }
@@ -1623,8 +1625,9 @@ contract MainnetController_MidnightMaker_Proceeds_Tests is Midnight_Maker_TestBa
     }
 
     function test_makerSell_proceedsBelowReportedBoundary() external {
-        MidnightOverReportingStrategy over =
-            new MidnightOverReportingStrategy(address(almProxy), address(mainnetController));
+        MidnightOverReportingStrategy over = new MidnightOverReportingStrategy(
+            MIDNIGHT, address(almProxy), address(mainnetController)
+        );
 
         _onboardStrategy(address(over));
 
@@ -1697,10 +1700,12 @@ contract MidnightInflatingStrategy {
 
     uint256 public constant FACTOR = 10;
 
+    address public immutable midnight;
     address public immutable proxy;
     address public immutable controller;
 
-    constructor(address proxy_, address controller_) {
+    constructor(address midnight_, address proxy_, address controller_) {
+        midnight   = midnight_;
         proxy      = proxy_;
         controller = controller_;
     }
@@ -1876,11 +1881,12 @@ contract MainnetController_MidnightMaker_PendingFee_Tests is Midnight_Maker_Pend
         assertEq(midnight.debt(marketId, address(almProxy)), 0);
     }
 
-    // The reported lien is clamped to what the position still carries, so overstating it cannot
-    // buy a lower floor: a price the inflated report would justify is still refused.
+    // With no nested fill the reported lien is clamped to what the position still carries, so
+    // overstating it cannot buy a lower floor: a price the inflated report justifies is refused.
     function test_makerSell_inflatedPendingFeeHasNoEffect() external {
-        MidnightInflatingStrategy inflating =
-            new MidnightInflatingStrategy(address(almProxy), address(mainnetController));
+        MidnightInflatingStrategy inflating = new MidnightInflatingStrategy(
+            MIDNIGHT, address(almProxy), address(mainnetController)
+        );
 
         _onboardStrategy(address(inflating));
 

@@ -149,7 +149,8 @@ struct, derives the id with `toId`, and caches the market's maturity and loan to
 (`MidnightFacet/invalid-midnight`) and `market.maturity <= type(uint64).max`
 (`MidnightFacet/maturity-oob`), then the field bounds below, then, last, that the market exists on
 the singleton: `toMarket(marketId)` reverts `MarketNotCreated()` for a market never created, so a
-market can only be configured once it exists on Midnight, and its maturity must match
+market can only be configured once it exists on Midnight. As on `redeem`, the returned market
+must name the configured singleton (`MidnightFacet/invalid-midnight`) and hash to `marketId`
 (`MidnightFacet/market-mismatch`). The fields fit in three slots, with every field a take reads in
 the first:
 
@@ -254,6 +255,7 @@ Deliberately **not** on that list: price, size, the continuous fee, the loss fac
 
 Strategies are trusted code: the facet does not cross-check what a strategy reports, it bounds it with the price gates and the keys. Every strategy must:
 
+- expose `proxy()` and `midnight()` returning the ALMProxy and the Midnight singleton, which `setStrategy` checks before enabling it;
 - accept `onBuy` and `onSell` callbacks only from the Midnight singleton (`rescue` is open by design), check that the `buyer` or `seller` it is told about is the proxy, and on a sell that the `receiver` is the strategy itself;
 - on a sell, approve the proxy with `forceApprove` for its whole loan-token balance before calling `fundFill`;
 - call `fundFill` with the callback's direction and exactly Midnight's `assets`, `units` and pending fee value;
@@ -329,9 +331,9 @@ A third party taking a resting **sell** offer moves credit out of the proxy's po
 What the facet can check there is narrower than on the taker exit. The callback carries no offer, so size, expiry, window, group and the identity binds are the ratifier's job or nobody's. What the facet does enforce is the realized price against the configured exit floor, the debt post-condition, and the two meters. Two differences from taker `sell` are deliberate:
 
 - there is no `minAssetsOut`, because no caller of ours chooses the size of a maker fill. The configured floor is the whole price defence.
-- the floor's fee basis is **the lesser of what the fill reports and what the position still carries**. `onSell` hands over `sellerPendingFeeDecrease`, the lien the fill sheds, and shedding a lien means the proxy gives up less than par, so a larger lien justifies a lower price. That argument only holds for a lien that exists, and the reported number is not evidence of one. The facet therefore reads the position back from the venue and takes the smaller of the two. Overstating the lien is clamped away; understating it only tightens the floor, which is the caller's loss to take.
+- the floor's fee basis is **the lesser of what the fill reports and what the position still carries**. `onSell` hands over `sellerPendingFeeDecrease`, the lien the fill sheds, and shedding a lien means the proxy gives up less than par, so a larger lien justifies a lower price. The facet reads the position back from the venue and takes the smaller of the two per unit. Understating the fee only tightens the floor, which is the caller's loss to take. Overstating it is not always caught, see below.
 
-The pro-rata split makes the venue read exact rather than approximate: Midnight reduces `pendingFee` and `credit` in the same proportion, so the fee per unit remaining after the fill is the fee per unit the fill shed. A **full** exit leaves no ratio to read, and prices as though no lien was shed, which is the strictest basis available. A near-full exit whose carried fee rounds to zero lands on the same basis.
+When the fill is the only change to the position, Midnight reduces `pendingFee` and `credit` in the same proportion, so the fee per unit remaining after the fill equals the fee per unit the fill shed. That does not hold when the taker nests another fill: a fill that adds credit at a higher fee per unit before `onSell` runs raises the carried rate above the rate the exit shed, and a too-high reported fee then gives a lower floor. The floor therefore trusts the strategy to forward Midnight's value exactly, as the [conformance rules](#strategy-conformance-rules) require, and a malicious Midnight is outside the price checks, as on the taker legs. A **full** exit leaves no ratio to read, and prices as though no lien was shed, which is the strictest basis available. A near-full exit whose carried fee rounds to zero lands on the same basis.
 
 One post-condition is available and is used: `debt(marketId, proxy) == 0`. Upstream's own end-of-take check only requires the seller to be *healthy*, which collateral alone can satisfy, and it is skipped entirely for the inner take of a nested one. The debt check is therefore both stricter and always run: it backs up the ratifier's `reduceOnly` requirement rather than replacing it. Beyond that the facet takes the caller's word for `units`, and for `assets` on an entry, and bounds the damage with the meters. On an exit the reported `assets` is what the price floors check and a lower bound on what is pulled: the ratifier requires `receiverIfMakerIsSeller` to be the offer's callback on every sell offer, so the proceeds land in the strategy, and the facet prices the fill on the reported `assets`, refuses a fill whose strategy balance is below them, and meters and pulls the strategy's measured balance.
 
@@ -369,7 +371,7 @@ Sets the strategy's enabled flag to false and changes nothing else, so it stops 
 
 **Function:** `setStrategy(strategy, enabled)` (`DEFAULT_ADMIN_ROLE`)
 
-Sets the strategy's enabled flag, for every market at once. `fundFill` refuses a caller that is not enabled, and `isCallbackAllowed` returns false for a callback that is not enabled. Enabling onboards the strategy on no market by itself: its strategy keys for each market and direction still have to be set, and they stay the size limits. The address is not checked; `isCallbackAllowed` refuses a zero callback regardless.
+Sets the strategy's enabled flag, for every market at once. `fundFill` refuses a caller that is not enabled, and `isCallbackAllowed` returns false for a callback that is not enabled. Enabling onboards the strategy on no market by itself: its strategy keys for each market and direction still have to be set, and they stay the size limits. Enabling requires a non-zero strategy (`MidnightFacet/zero-strategy`) whose `proxy()` is the ALMProxy (`MidnightFacet/invalid-strategy-proxy`) and whose `midnight()` is the Midnight singleton (`MidnightFacet/invalid-strategy-midnight`), as for the take buffer. Disabling checks nothing, so it works on any address; `isCallbackAllowed` refuses a zero callback regardless.
 
 **Event:** `MidnightStrategySet(strategy, enabled)`
 
@@ -473,11 +475,15 @@ Offers naming an offboarded strategy stay published and signed. They are not rec
 
 ### Nested Controller Entry
 
-A taker could try to reach the controller from inside a maker fill: take a resting offer, and from the callback call back into `buy` or `fundFill`. Two independent layers refuse it. `fundFill` is `nonReentrant`, so the second entry reverts on the guard; and the facet's exact credit reconciliation (`MidnightFacet/credit-delta-mismatch`) rejects any credit change that lands inside a fill, whatever moved it. The fork suite asserts both separately: the nested-entry test shows the inner call reverting on the guard, with the buy meter debited by the outer fill alone and credit and `consumed` matching it, and the write-down-mid-fill tests show the reconciliation catching a credit change made from a callback.
+The two cases differ, because the guard only covers a controller call while it runs.
+
+**Inside our own take.** `buy` and `sell` hold the guard for the whole `take`, so a maker callback that takes one of the proxy's resting offers reaches `fundFill` through the strategy and reverts on the guard. The exact credit reconciliation after the take (`MidnightFacet/credit-delta-mismatch`) also rejects any credit change that lands inside it, whatever moved it. The fork suite asserts both separately: the nested-entry test shows the inner call reverting on the guard, with the buy meter debited by the outer fill alone and credit and `consumed` matching it, and the write-down-mid-fill tests show the reconciliation catching a credit change made from a callback.
+
+**Inside a maker fill.** A third party's `take` of a resting proxy offer holds no guard of ours except while `fundFill` runs. Midnight calls the taker's callback before `onSell` reaches `fundFill` on a maker sell, and after `fundFill` has returned on a maker buy, so the taker's callback runs outside the guard. From there it can take other resting proxy offers, and each of those fills reaches `fundFill` and settles. Nothing reconciles credit around a maker fill: only `buy` and `sell` check the credit change. A nested fill therefore passes the same checks as any other fill, and no more: the enabled strategy, `maxMakeOfferSize`, the strategy and market keys, the price bounds for its direction and, on an exit, the zero-debt post-condition. A nested fill that adds credit before an outer maker sell reaches `fundFill` also changes the fee per unit the outer exit's floor reads back, see [The Maker Exit Leg](#the-maker-exit-leg). The taker's callback cannot reach `buy`, `sell` or `redeem`, which need `ALLOCATOR_ROLE`, or call `fundFill` itself unless it is an enabled strategy.
 
 ### Reentrancy
 
-All interactive functions are `nonReentrant`, `fundFill` included, and the funding strategy carries its own guard so a hostile token cannot re-enter `onBuy` from either the transfer or the approval.
+All interactive functions are `nonReentrant`, `fundFill` included; the guard covers each call while it runs, not a third party's `take` around a maker fill (see above). The funding strategy carries its own guard so a hostile token cannot re-enter `onBuy` from either the transfer or the approval.
 
 ---
 
@@ -490,8 +496,8 @@ All interactive functions are `nonReentrant`, `fundFill` included, and the fundi
 | `MidnightFacet/market-not-onboarded`     | facet       | `redeem` on a market whose `minSellTick` is zero                                          |
 | `MidnightFacet/max-assets-in-not-set`    | facet       | `buy` with zero `maxAssetsIn`                                                             |
 | `MidnightFacet/min-assets-out-not-set`   | facet       | `sell` or `redeem` with zero `minAssetsOut`                                               |
-| `MidnightFacet/invalid-midnight`         | facet       | `offer.market.midnight`, the `market.midnight` passed to `setMarketConfig`, or on `redeem` the market `toMarket(marketId)` returns, is not the configured singleton |
-| `MidnightFacet/market-mismatch`          | facet       | the offer's market, or on `redeem` the market `toMarket(marketId)` returns, does not hash to `marketId` |
+| `MidnightFacet/invalid-midnight`         | facet       | `offer.market.midnight`, the `market.midnight` passed to `setMarketConfig`, or on `redeem` and `setMarketConfig` the market `toMarket(marketId)` returns, is not the configured singleton |
+| `MidnightFacet/market-mismatch`          | facet       | the offer's market, or on `redeem` and `setMarketConfig` the market `toMarket(marketId)` returns, does not hash to `marketId` |
 | `MidnightFacet/invalid-offer-direction`  | facet       | a buy offer passed to `buy`, or a sell offer passed to `sell`                             |
 | `MidnightFacet/zero-units`               | facet       | a zero size, or a `redeem` that caps to nothing                                           |
 | `MidnightFacet/no-credit-to-sell`        | facet       | `sell` against a position with no live credit left                                        |
@@ -526,6 +532,9 @@ All interactive functions are `nonReentrant`, `fundFill` included, and the fundi
 | `MidnightFacet/maturity-oob`             | facet       | `setMarketConfig` with a maturity above `type(uint64).max`                                |
 | `MidnightFacet/max-offer-size-oob`       | facet       | `setMarketConfig` with a `maxMakeOfferSize` above `type(uint128).max`                     |
 | `MidnightFacet/zero-ratifier`            | facet       | `setRatifierAuthorization` with a zero address                                            |
+| `MidnightFacet/zero-strategy`            | facet       | `setStrategy` enabling the zero address                                                   |
+| `MidnightFacet/invalid-strategy-proxy`   | facet       | `setStrategy` enabling a strategy whose `proxy()` is not the ALMProxy                     |
+| `MidnightFacet/invalid-strategy-midnight` | facet      | `setStrategy` enabling a strategy whose `midnight()` is not the Midnight singleton        |
 | `MidnightFacet/strategy-not-enabled`     | facet       | `fundFill` from a caller not enabled with `setStrategy`                                   |
 | `MidnightFacet/make-not-enabled`         | facet       | `fundFill` on a market whose `maxMakeOfferSize` is zero                                       |
 | `MidnightFacet/offer-size-too-large`     | facet       | `fundFill` moving more than the market's `maxMakeOfferSize` in one fill                       |
@@ -659,7 +668,7 @@ The periphery serves this facet and the ALM controller with the same ratifier an
 - **Group cancels.** No divergence: `cancelOfferGroup` is open to `ALLOCATOR_ROLE` and `MIDNIGHT_FREEZER_ROLE`, as the ALM's `cancelMidnightOfferGroup` is open to its `RELAYER` and its `FREEZER`, so on both hosts the freezer can retire a book.
 - **Operator roles.** A phase 3 strategy's `ALLOCATOR_ROLE` is granted and revoked by the allocator role admin in `AccessControls`, a different authority from the governance that sets its keys. On the ALM the admin grants `RELAYER`, and the freezer can also `removeRelayer`.
 - **Market config.** The setter is `setMarketConfig` here and `setMidnightMarketConfig` on the ALM, the freezer's lever is `disableMake` here and `disableMidnightMake` on the ALM, and the strategy functions are `setStrategy`, `disableStrategy` and `isStrategyEnabled` here and `setMidnightStrategy`, `disableMidnightStrategy` and `isMidnightStrategyEnabled` on the ALM. Both setters take the full `Market` struct and cache maturity as a `uint64`; Midnight caps maturity at 100 years, so the width does not bind. The config getter is `getMarketConfig(marketId)` here and `midnightMarketConfigs(marketId)` on the ALM; both return the same struct.
-- **Venue check.** The setter's last check calls `toMarket(marketId)`, which reverts `MarketNotCreated()` for a market never created on both hosts. Here it then requires the returned maturity to equal the one passed; the ALM requires `toId` of the returned market to equal `marketId`. Both `market-mismatch` branches hold by construction, because `toMarket` decodes the market deployed at the address the id commits to.
+- **Venue check.** The setter's last check calls `toMarket(marketId)`, which reverts `MarketNotCreated()` for a market never created on both hosts. Both then require `toId` of the returned market to equal `marketId`, and here the returned market must also name the configured singleton, the same checks `redeem` makes. The `market-mismatch` branch holds by construction, because `toMarket` decodes the market deployed at the address the id commits to.
 - **Key getters.** `getStrategyBuyRateLimitKey` and `getStrategySellRateLimitKey` exist only here. The ALM exposes the ids as `MidnightLib` constants; the key encodings are identical on both hosts.
 - **Error prefixes.** Facet errors are `MidnightFacet/...` here and `MidnightLib/...` or `FC/...` on the ALM. The suffixes match for every maker check, except the zero ratifier (`MidnightFacet/zero-ratifier` vs `FC/ratifier-zero-address`) and the two transfers: the entry transfer (`MidnightFacet/transfer-failed` vs `ERC20Lib/transfer-failed`) and the exit pull (`MidnightFacet/transferFrom-failed` vs `ERC20Lib/transfer-from-failed`). An unset key reverts `RateLimits/zero-maxAmount` on both.
 - **Transfer return data.** The entry transfer here accepts empty return data or exactly 32 bytes encoding `true`. The ALM's `ERC20Lib.transfer` decodes the first word of any return of 32 bytes or more. The two differ only for a non-standard token returning more than 32 bytes, which the ALM accepts and this host rejects.

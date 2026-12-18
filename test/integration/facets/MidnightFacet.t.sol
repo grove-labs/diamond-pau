@@ -420,6 +420,18 @@ contract Controller_MidnightFacet_Tests is Integration_TestBase {
         assertEq(config.maxLossFactor,    maxLossFactor);
     }
 
+    // setStrategy refuses the zero address, so only a storage write can enable it.
+    function _forceEnableStrategy(address strategy_) internal {
+        bytes32 location =
+            keccak256(abi.encode(uint256(keccak256("sky.pau.storage.MidnightFacet.v1")) - 1)) & ~bytes32(uint256(0xff));
+
+        bytes32 slot = keccak256(abi.encode(strategy_, uint256(location) + 1));
+
+        vm.store(address(controller), slot, bytes32(uint256(1)));
+
+        assertEq(controller.isStrategyEnabled(strategy_), true);
+    }
+
     function _clearTakeBuffer() internal {
         bytes32 location =
             keccak256(abi.encode(uint256(keccak256("sky.pau.storage.MidnightFacet.v1")) - 1)) & ~bytes32(uint256(0xff));
@@ -533,8 +545,19 @@ contract Controller_MidnightFacet_Tests is Integration_TestBase {
     }
 
     function _setStrategy(address strategy_, bool enabled) internal {
+        if (enabled) _mockStrategyBindings(strategy_);
+
         vm.prank(admin);
         controller.setStrategy(strategy_, enabled);
+    }
+
+    function _mockStrategyBindings(address strategy_) internal {
+        _mockStrategyBindings(strategy_, proxy, midnight);
+    }
+
+    function _mockStrategyBindings(address strategy_, address proxy_, address midnight_) internal {
+        vm.mockCall(strategy_, abi.encodeWithSignature("proxy()"),    abi.encode(proxy_));
+        vm.mockCall(strategy_, abi.encodeWithSignature("midnight()"), abi.encode(midnight_));
     }
 
     // Key resolved before the prank: an external call in the argument list would consume it.
@@ -914,6 +937,38 @@ contract Controller_MidnightFacet_Tests is Integration_TestBase {
         Market memory lying = _market();
 
         lying.maturity = marketMaturity + 1;
+
+        vm.mockCall(
+            midnight,
+            abi.encodeCall(IMidnightMock.toMarket, (_marketId())),
+            abi.encode(lying)
+        );
+
+        vm.expectRevert("MidnightFacet/market-mismatch");
+        vm.prank(admin);
+        _setBounds(TICK_99, TICK_98, CONTINUOUS_FEE);
+    }
+
+    function test_setMarketConfig_venueMarketNamesOtherMidnight() external {
+        Market memory lying = _market();
+
+        lying.midnight = makeAddr("otherMidnight");
+
+        vm.mockCall(
+            midnight,
+            abi.encodeCall(IMidnightMock.toMarket, (_marketId())),
+            abi.encode(lying)
+        );
+
+        vm.expectRevert("MidnightFacet/invalid-midnight");
+        vm.prank(admin);
+        _setBounds(TICK_99, TICK_98, CONTINUOUS_FEE);
+    }
+
+    function test_setMarketConfig_venueMarketDiffersOutsideMaturity() external {
+        Market memory lying = _market();
+
+        lying.loanToken = makeAddr("otherLoanToken");
 
         vm.mockCall(
             midnight,
@@ -1741,10 +1796,66 @@ contract Controller_MidnightFacet_Tests is Integration_TestBase {
         assertEq(controller.isStrategyEnabled(other), false);
     }
 
+    function test_setStrategy_zeroStrategy() external {
+        vm.expectRevert("MidnightFacet/zero-strategy");
+        vm.prank(admin);
+        controller.setStrategy(address(0), true);
+    }
+
+    function test_setStrategy_invalidProxy() external {
+        address other = makeAddr("otherStrategy");
+
+        _mockStrategyBindings(other, makeAddr("otherProxy"), midnight);
+
+        vm.expectRevert("MidnightFacet/invalid-strategy-proxy");
+        vm.prank(admin);
+        controller.setStrategy(other, true);
+
+        assertEq(controller.isStrategyEnabled(other), false);
+    }
+
+    function test_setStrategy_invalidMidnight() external {
+        address other = makeAddr("otherStrategy");
+
+        _mockStrategyBindings(other, proxy, makeAddr("otherMidnight"));
+
+        vm.expectRevert("MidnightFacet/invalid-strategy-midnight");
+        vm.prank(admin);
+        controller.setStrategy(other, true);
+
+        assertEq(controller.isStrategyEnabled(other), false);
+    }
+
+    function test_setStrategy_disablingSkipsTheBindingChecks() external {
+        assertEq(controller.isStrategyEnabled(strategy), true);
+
+        _mockStrategyBindings(strategy, makeAddr("otherProxy"), makeAddr("otherMidnight"));
+
+        vm.expectEmit(address(controller));
+        emit IMidnightFacet.MidnightStrategySet(strategy, false);
+
+        vm.prank(admin);
+        controller.setStrategy(strategy, false);
+
+        assertEq(controller.isStrategyEnabled(strategy), false);
+
+        address codeless = makeAddr("codelessStrategy");
+
+        vm.startPrank(admin);
+        controller.setStrategy(address(0), false);
+        controller.setStrategy(codeless,   false);
+        vm.stopPrank();
+
+        assertEq(controller.isStrategyEnabled(address(0)), false);
+        assertEq(controller.isStrategyEnabled(codeless),   false);
+    }
+
     function test_setStrategy() external {
         address other = makeAddr("otherStrategy");
 
         assertEq(controller.isStrategyEnabled(other), false);
+
+        _mockStrategyBindings(other);
 
         vm.record();
 
@@ -3316,7 +3427,7 @@ contract Controller_MidnightFacet_Tests is Integration_TestBase {
     // A zero callback never reaches fundFill, so no key configuration can make it allowed.
     function test_isCallbackAllowed_zeroCallback() external {
         _onboardForView();
-        _setStrategy(address(0), true);
+        _forceEnableStrategy(address(0));
         _setStrategyBuyLimit(address(0), MAX_OFFER_SIZE);
         _setStrategySellLimit(address(0), MAX_OFFER_SIZE);
 
@@ -3778,6 +3889,13 @@ contract MidnightWiring_IntegrationTests is Integration_TestBase {
         address buffer = address(
             new MidnightTakeBuffer(midnight, IController(payable(controller)).proxy())
         );
+
+        vm.mockCall(
+            callback,
+            abi.encodeWithSignature("proxy()"),
+            abi.encode(IController(payable(controller)).proxy())
+        );
+        vm.mockCall(callback, abi.encodeWithSignature("midnight()"), abi.encode(midnight));
 
         vm.startPrank(admin);
         alias_.midnight_setTakeBuffer(buffer);

@@ -1329,9 +1329,13 @@ contract MidnightNestedTaker {
 // A compromised funding strategy, asking `fundFill` for more than its reported units justify.
 contract MidnightGreedyStrategy {
 
+    address public immutable midnight;
+    address public immutable proxy;
     address public immutable controller;
 
-    constructor(address controller_) {
+    constructor(address midnight_, address proxy_, address controller_) {
+        midnight   = midnight_;
+        proxy      = proxy_;
         controller = controller_;
     }
 
@@ -1354,10 +1358,12 @@ contract MidnightForwardingStrategy {
     bytes32 internal constant CALLBACK_SUCCESS = keccak256("morpho.midnight.callbackSuccess");
 
     address public immutable midnight;
+    address public immutable proxy;
     address public immutable controller;
 
-    constructor(address midnight_, address controller_) {
+    constructor(address midnight_, address proxy_, address controller_) {
         midnight   = midnight_;
+        proxy      = proxy_;
         controller = controller_;
     }
 
@@ -1391,7 +1397,9 @@ contract MainnetController_MidnightMaker_Attack_Tests is Midnight_Maker_TestBase
     function setUp() public override {
         super.setUp();
 
-        greedy = new MidnightGreedyStrategy(address(mainnetController));
+        greedy = new MidnightGreedyStrategy(
+            MIDNIGHT, address(almProxy), address(mainnetController)
+        );
 
         // Collateralized and able to ratify offers of its own, so it can publish a book.
         deal(address(loanToken), attacker, proxyBalance);
@@ -1559,7 +1567,7 @@ contract MainnetController_MidnightMaker_Attack_Tests is Midnight_Maker_TestBase
     // units, so the callback fires; a strategy that forwards it meets the facet's zero guards.
     function test_attack_zeroUnitTakeOfFilledOffer_makeMidnight() external {
         MidnightForwardingStrategy forwarder =
-            new MidnightForwardingStrategy(MIDNIGHT, address(mainnetController));
+            new MidnightForwardingStrategy(MIDNIGHT, address(almProxy), address(mainnetController));
 
         _onboardStrategy(address(forwarder));
 
