@@ -1876,8 +1876,8 @@ contract MainnetController_MidnightMaker_PendingFee_Tests is Midnight_Maker_Pend
         assertEq(midnight.debt(marketId, address(almProxy)), 0);
     }
 
-    // The reported lien is clamped to what the position still carries, so overstating it cannot
-    // buy a lower floor: a price the inflated report would justify is still refused.
+    // With no nested fill the reported lien is clamped to what the position still carries, so
+    // overstating it cannot buy a lower floor: a price the inflated report justifies is refused.
     function test_makerSell_inflatedPendingFeeHasNoEffect() external {
         MidnightInflatingStrategy inflating =
             new MidnightInflatingStrategy(address(almProxy), address(mainnetController));
