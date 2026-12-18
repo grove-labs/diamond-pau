@@ -257,10 +257,11 @@ interface IMidnightFacet is IFacet {
      *         the market's live continuous fee, and price at or below the stricter of the
      *         configured entry tick and entry yield, the yield priced at that live fee. On a sell
      *         Midnight has paid the proceeds to the caller, which approves the proxy for its whole
-     *         loan-token balance. That balance must cover `assets`, must price at or above the
-     *         stricter of the configured exit tick and exit yield, and is pulled into the proxy;
-     *         the fill must also leave the proxy free of debt on the market, which is what stops
-     *         an exit from opening a short.
+     *         loan-token balance. The reported `assets` must price at or above the stricter of the
+     *         configured exit tick and exit yield, and the caller's balance must cover it. The
+     *         balance, not `assets`, is what the sell rate limits are charged and what is pulled
+     *         into the proxy. The fill must also leave the proxy free of debt on the market, which
+     *         is what stops an exit from opening a short.
      * @dev    In both directions `assets` must not exceed the market's `maxMakeOfferSize`, which
      *         caps each fill rather than an offer's total size.
      * @dev    On a sell the exit bound uses the lesser of `pendingFee` per unit and the fee per
@@ -274,8 +275,9 @@ interface IMidnightFacet is IFacet {
      *         caller's balance on a sell. Neither direction restores anything.
      * @param  marketId   Identifier of the Midnight market.
      * @param  buying     True when the proxy is the buyer, so the fill is an entry.
-     * @param  assets     Loan token the settlement moves, as reported by the caller. On a sell it
-     *                    is only a lower bound on the caller's balance, which is what is used.
+     * @param  assets     Loan token the settlement moves, as reported by the caller. On a sell the
+     *                    price floors are checked on it and the caller's balance must be at least
+     *                    it; the balance is what is metered and pulled.
      * @param  units      Credit units the fill moves for the proxy, as reported by the caller.
      * @param  pendingFee Pending fee the fill adds on a buy or sheds on a sell, as reported by the
      *                    caller. Used only on a sell, capped by the fee per unit the position
