@@ -263,9 +263,12 @@ interface IMidnightFacet is IFacet {
      *         an exit from opening a short.
      * @dev    In both directions `assets` must not exceed the market's `maxMakeOfferSize`, which
      *         caps each fill rather than an offer's total size.
-     * @dev    `pendingFee` only ever tightens the exit bound. It is clamped to the fee the proxy's
-     *         position actually carries, read back from the venue, so a caller cannot widen its own
-     *         floor by overstating the lien it sheds.
+     * @dev    On a sell the exit bound uses the lesser of `pendingFee` per unit and the fee per
+     *         unit the proxy's position still carries, read back from the venue. That cap does not
+     *         stop an overstated fee: a nested fill that adds credit at a higher fee per unit before
+     *         `onSell` raises the carried rate, and a too-high reported fee then gives a lower
+     *         floor. The floor trusts the strategy to forward Midnight's value, and a malicious
+     *         Midnight is outside the price checks, as on the taker legs.
      * @dev    A fill decreases two keys for its direction, the caller's strategy key first and then
      *         the per-market key it shares with the taker legs, by `assets` on a buy and by the
      *         caller's balance on a sell. Neither direction restores anything.
@@ -275,7 +278,8 @@ interface IMidnightFacet is IFacet {
      *                    is only a lower bound on the caller's balance, which is what is used.
      * @param  units      Credit units the fill moves for the proxy, as reported by the caller.
      * @param  pendingFee Pending fee the fill adds on a buy or sheds on a sell, as reported by the
-     *                    caller. Used only on a sell, and only as far as the venue corroborates it.
+     *                    caller. Used only on a sell, capped by the fee per unit the position
+     *                    carries after the fill.
      */
     function fundFill(
         bytes32 marketId,
