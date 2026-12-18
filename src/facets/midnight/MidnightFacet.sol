@@ -256,6 +256,18 @@ contract MidnightFacet is IMidnightFacet, Facet {
         nonReentrant
         onlyRole(DEFAULT_ADMIN_ROLE)
     {
+        if (enabled) {
+            require(strategy != address(0), "MidnightFacet/zero-strategy");
+            require(
+                IMidnightTakeBufferLike(strategy).proxy() == _getSharedControllerStorage().proxy,
+                "MidnightFacet/invalid-strategy-proxy"
+            );
+            require(
+                IMidnightTakeBufferLike(strategy).midnight() == midnight,
+                "MidnightFacet/invalid-strategy-midnight"
+            );
+        }
+
         _getFacetStorage().enabledStrategies[strategy] = enabled;
 
         emit MidnightStrategySet(strategy, enabled);

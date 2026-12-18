@@ -254,6 +254,7 @@ Deliberately **not** on that list: price, size, the continuous fee, the loss fac
 
 Strategies are trusted code: the facet does not cross-check what a strategy reports, it bounds it with the price gates and the keys. Every strategy must:
 
+- expose `proxy()` and `midnight()` returning the ALMProxy and the Midnight singleton, which `setStrategy` checks before enabling it;
 - accept `onBuy` and `onSell` callbacks only from the Midnight singleton (`rescue` is open by design), check that the `buyer` or `seller` it is told about is the proxy, and on a sell that the `receiver` is the strategy itself;
 - on a sell, approve the proxy with `forceApprove` for its whole loan-token balance before calling `fundFill`;
 - call `fundFill` with the callback's direction and exactly Midnight's `assets`, `units` and pending fee value;
@@ -369,7 +370,7 @@ Sets the strategy's enabled flag to false and changes nothing else, so it stops 
 
 **Function:** `setStrategy(strategy, enabled)` (`DEFAULT_ADMIN_ROLE`)
 
-Sets the strategy's enabled flag, for every market at once. `fundFill` refuses a caller that is not enabled, and `isCallbackAllowed` returns false for a callback that is not enabled. Enabling onboards the strategy on no market by itself: its strategy keys for each market and direction still have to be set, and they stay the size limits. The address is not checked; `isCallbackAllowed` refuses a zero callback regardless.
+Sets the strategy's enabled flag, for every market at once. `fundFill` refuses a caller that is not enabled, and `isCallbackAllowed` returns false for a callback that is not enabled. Enabling onboards the strategy on no market by itself: its strategy keys for each market and direction still have to be set, and they stay the size limits. Enabling requires a non-zero strategy (`MidnightFacet/zero-strategy`) whose `proxy()` is the ALMProxy (`MidnightFacet/invalid-strategy-proxy`) and whose `midnight()` is the Midnight singleton (`MidnightFacet/invalid-strategy-midnight`), as for the take buffer. Disabling checks nothing, so it works on any address; `isCallbackAllowed` refuses a zero callback regardless.
 
 **Event:** `MidnightStrategySet(strategy, enabled)`
 
@@ -526,6 +527,9 @@ All interactive functions are `nonReentrant`, `fundFill` included, and the fundi
 | `MidnightFacet/maturity-oob`             | facet       | `setMarketConfig` with a maturity above `type(uint64).max`                                |
 | `MidnightFacet/max-offer-size-oob`       | facet       | `setMarketConfig` with a `maxMakeOfferSize` above `type(uint128).max`                     |
 | `MidnightFacet/zero-ratifier`            | facet       | `setRatifierAuthorization` with a zero address                                            |
+| `MidnightFacet/zero-strategy`            | facet       | `setStrategy` enabling the zero address                                                   |
+| `MidnightFacet/invalid-strategy-proxy`   | facet       | `setStrategy` enabling a strategy whose `proxy()` is not the ALMProxy                     |
+| `MidnightFacet/invalid-strategy-midnight` | facet      | `setStrategy` enabling a strategy whose `midnight()` is not the Midnight singleton        |
 | `MidnightFacet/strategy-not-enabled`     | facet       | `fundFill` from a caller not enabled with `setStrategy`                                   |
 | `MidnightFacet/make-not-enabled`         | facet       | `fundFill` on a market whose `maxMakeOfferSize` is zero                                       |
 | `MidnightFacet/offer-size-too-large`     | facet       | `fundFill` moving more than the market's `maxMakeOfferSize` in one fill                       |

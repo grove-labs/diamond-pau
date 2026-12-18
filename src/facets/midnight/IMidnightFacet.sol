@@ -388,6 +388,9 @@ interface IMidnightFacet is IFacet {
      * @dev    `fundFill` only accepts a caller enabled here, and `isCallbackAllowed` answers
      *         false for any other callback. Enabling does not onboard the strategy on a market:
      *         its strategy keys for that market still have to be set.
+     * @dev    Enabling reverts on the zero address and on a strategy whose `proxy()` is not the
+     *         ALMProxy or whose `midnight()` is not the Midnight singleton. Disabling checks
+     *         nothing, so it works on any address.
      * @param  strategy Funding strategy to enable or disable.
      * @param  enabled  Whether the strategy may settle fills.
      */
