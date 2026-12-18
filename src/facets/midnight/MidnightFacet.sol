@@ -200,7 +200,7 @@ contract MidnightFacet is IMidnightFacet, Facet {
 
         bytes32 marketId = MidnightIdLib.toId(market);
 
-        _validateMarketExists(marketId, market.maturity);
+        _toMarket(marketId);
 
         IMidnightTakeBufferLike(_getFacetStorage().takeBuffer).approve(market.loanToken);
 
@@ -415,10 +415,7 @@ contract MidnightFacet is IMidnightFacet, Facet {
 
         address proxy = _getSharedControllerStorage().proxy;
 
-        Market memory market = IMidnightLike(midnight).toMarket(marketId);
-
-        require(market.midnight == midnight,            "MidnightFacet/invalid-midnight");
-        require(MidnightIdLib.toId(market) == marketId, "MidnightFacet/market-mismatch");
+        Market memory market = _toMarket(marketId);
 
         ( uint256 credit, ) = _credit(market, marketId, proxy);
 
@@ -910,11 +907,11 @@ contract MidnightFacet is IMidnightFacet, Facet {
         require(maxMakeOfferSize <= type(uint128).max, "MidnightFacet/max-offer-size-oob");
     }
 
-    function _validateMarketExists(bytes32 marketId, uint256 maturity) internal view {
-        require(
-            IMidnightLike(midnight).toMarket(marketId).maturity == maturity,
-            "MidnightFacet/market-mismatch"
-        );
+    function _toMarket(bytes32 marketId) internal view returns (Market memory market) {
+        market = IMidnightLike(midnight).toMarket(marketId);
+
+        require(market.midnight == midnight,            "MidnightFacet/invalid-midnight");
+        require(MidnightIdLib.toId(market) == marketId, "MidnightFacet/market-mismatch");
     }
 
     function _checkCancelOfferGroupRole() private view {

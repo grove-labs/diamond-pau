@@ -949,6 +949,38 @@ contract Controller_MidnightFacet_Tests is Integration_TestBase {
         _setBounds(TICK_99, TICK_98, CONTINUOUS_FEE);
     }
 
+    function test_setMarketConfig_venueMarketNamesOtherMidnight() external {
+        Market memory lying = _market();
+
+        lying.midnight = makeAddr("otherMidnight");
+
+        vm.mockCall(
+            midnight,
+            abi.encodeCall(IMidnightMock.toMarket, (_marketId())),
+            abi.encode(lying)
+        );
+
+        vm.expectRevert("MidnightFacet/invalid-midnight");
+        vm.prank(admin);
+        _setBounds(TICK_99, TICK_98, CONTINUOUS_FEE);
+    }
+
+    function test_setMarketConfig_venueMarketDiffersOutsideMaturity() external {
+        Market memory lying = _market();
+
+        lying.loanToken = makeAddr("otherLoanToken");
+
+        vm.mockCall(
+            midnight,
+            abi.encodeCall(IMidnightMock.toMarket, (_marketId())),
+            abi.encode(lying)
+        );
+
+        vm.expectRevert("MidnightFacet/market-mismatch");
+        vm.prank(admin);
+        _setBounds(TICK_99, TICK_98, CONTINUOUS_FEE);
+    }
+
     function test_setMarketConfig_unauthorizedBeforeInvalidMidnight() external {
         marketMidnight = makeAddr("otherMidnight");
 

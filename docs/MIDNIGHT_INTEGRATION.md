@@ -149,7 +149,8 @@ struct, derives the id with `toId`, and caches the market's maturity and loan to
 (`MidnightFacet/invalid-midnight`) and `market.maturity <= type(uint64).max`
 (`MidnightFacet/maturity-oob`), then the field bounds below, then, last, that the market exists on
 the singleton: `toMarket(marketId)` reverts `MarketNotCreated()` for a market never created, so a
-market can only be configured once it exists on Midnight, and its maturity must match
+market can only be configured once it exists on Midnight. As on `redeem`, the returned market
+must name the configured singleton (`MidnightFacet/invalid-midnight`) and hash to `marketId`
 (`MidnightFacet/market-mismatch`). The fields fit in three slots, with every field a take reads in
 the first:
 
@@ -491,8 +492,8 @@ All interactive functions are `nonReentrant`, `fundFill` included, and the fundi
 | `MidnightFacet/market-not-onboarded`     | facet       | `redeem` on a market whose `minSellTick` is zero                                          |
 | `MidnightFacet/max-assets-in-not-set`    | facet       | `buy` with zero `maxAssetsIn`                                                             |
 | `MidnightFacet/min-assets-out-not-set`   | facet       | `sell` or `redeem` with zero `minAssetsOut`                                               |
-| `MidnightFacet/invalid-midnight`         | facet       | `offer.market.midnight`, the `market.midnight` passed to `setMarketConfig`, or on `redeem` the market `toMarket(marketId)` returns, is not the configured singleton |
-| `MidnightFacet/market-mismatch`          | facet       | the offer's market, or on `redeem` the market `toMarket(marketId)` returns, does not hash to `marketId` |
+| `MidnightFacet/invalid-midnight`         | facet       | `offer.market.midnight`, the `market.midnight` passed to `setMarketConfig`, or on `redeem` and `setMarketConfig` the market `toMarket(marketId)` returns, is not the configured singleton |
+| `MidnightFacet/market-mismatch`          | facet       | the offer's market, or on `redeem` and `setMarketConfig` the market `toMarket(marketId)` returns, does not hash to `marketId` |
 | `MidnightFacet/invalid-offer-direction`  | facet       | a buy offer passed to `buy`, or a sell offer passed to `sell`                             |
 | `MidnightFacet/zero-units`               | facet       | a zero size, or a `redeem` that caps to nothing                                           |
 | `MidnightFacet/no-credit-to-sell`        | facet       | `sell` against a position with no live credit left                                        |
@@ -663,7 +664,7 @@ The periphery serves this facet and the ALM controller with the same ratifier an
 - **Group cancels.** No divergence: `cancelOfferGroup` is open to `ALLOCATOR_ROLE` and `MIDNIGHT_FREEZER_ROLE`, as the ALM's `cancelMidnightOfferGroup` is open to its `RELAYER` and its `FREEZER`, so on both hosts the freezer can retire a book.
 - **Operator roles.** A phase 3 strategy's `ALLOCATOR_ROLE` is granted and revoked by the allocator role admin in `AccessControls`, a different authority from the governance that sets its keys. On the ALM the admin grants `RELAYER`, and the freezer can also `removeRelayer`.
 - **Market config.** The setter is `setMarketConfig` here and `setMidnightMarketConfig` on the ALM, the freezer's lever is `disableMake` here and `disableMidnightMake` on the ALM, and the strategy functions are `setStrategy`, `disableStrategy` and `isStrategyEnabled` here and `setMidnightStrategy`, `disableMidnightStrategy` and `isMidnightStrategyEnabled` on the ALM. Both setters take the full `Market` struct and cache maturity as a `uint64`; Midnight caps maturity at 100 years, so the width does not bind. The config getter is `getMarketConfig(marketId)` here and `midnightMarketConfigs(marketId)` on the ALM; both return the same struct.
-- **Venue check.** The setter's last check calls `toMarket(marketId)`, which reverts `MarketNotCreated()` for a market never created on both hosts. Here it then requires the returned maturity to equal the one passed; the ALM requires `toId` of the returned market to equal `marketId`. Both `market-mismatch` branches hold by construction, because `toMarket` decodes the market deployed at the address the id commits to.
+- **Venue check.** The setter's last check calls `toMarket(marketId)`, which reverts `MarketNotCreated()` for a market never created on both hosts. Both then require `toId` of the returned market to equal `marketId`, and here the returned market must also name the configured singleton, the same checks `redeem` makes. The `market-mismatch` branch holds by construction, because `toMarket` decodes the market deployed at the address the id commits to.
 - **Key getters.** `getStrategyBuyRateLimitKey` and `getStrategySellRateLimitKey` exist only here. The ALM exposes the ids as `MidnightLib` constants; the key encodings are identical on both hosts.
 - **Error prefixes.** Facet errors are `MidnightFacet/...` here and `MidnightLib/...` or `FC/...` on the ALM. The suffixes match for every maker check, except the zero ratifier (`MidnightFacet/zero-ratifier` vs `FC/ratifier-zero-address`) and the two transfers: the entry transfer (`MidnightFacet/transfer-failed` vs `ERC20Lib/transfer-failed`) and the exit pull (`MidnightFacet/transferFrom-failed` vs `ERC20Lib/transfer-from-failed`). An unset key reverts `RateLimits/zero-maxAmount` on both.
 - **Transfer return data.** The entry transfer here accepts empty return data or exactly 32 bytes encoding `true`. The ALM's `ERC20Lib.transfer` decodes the first word of any return of 32 bytes or more. The two differ only for a non-standard token returning more than 32 bytes, which the ALM accepts and this host rejects.

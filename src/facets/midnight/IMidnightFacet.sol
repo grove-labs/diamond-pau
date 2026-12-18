@@ -343,9 +343,10 @@ interface IMidnightFacet is IFacet {
      *         `minSellTick` and `maxSellYield` are non-zero, `maxContinuousFee` is within
      *         Midnight's ceiling, `maxMakeOfferSize` is at most `type(uint128).max` (Midnight
      *         moves at most that much in one fill), and, checked last, the market exists on
-     *         Midnight, so a mistyped or uncreated market fails in the spell. Also reverts while
-     *         the take buffer is unset, since it approves the market's loan token on the take
-     *         buffer. Setting `maxBuyTick` to zero blocks new entries while leaving exits open,
+     *         Midnight, so a mistyped or uncreated market fails in the spell, and the market
+     *         Midnight returns for the id names the configured venue and hashes to the id, as on
+     *         `redeem`. Also reverts while the take buffer is unset, since it approves the
+     *         market's loan token on the take buffer. Setting `maxBuyTick` to zero blocks new entries while leaving exits open,
      *         and setting `maxMakeOfferSize` to zero disables making.
      * @param  market           Full market config; its id is derived here.
      * @param  maxBuyTick       Highest offer tick a buy may pay (fee-adjusted at call time).
