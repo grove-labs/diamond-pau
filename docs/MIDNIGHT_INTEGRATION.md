@@ -475,11 +475,15 @@ Offers naming an offboarded strategy stay published and signed. They are not rec
 
 ### Nested Controller Entry
 
-A taker could try to reach the controller from inside a maker fill: take a resting offer, and from the callback call back into `buy` or `fundFill`. Two independent layers refuse it. `fundFill` is `nonReentrant`, so the second entry reverts on the guard; and the facet's exact credit reconciliation (`MidnightFacet/credit-delta-mismatch`) rejects any credit change that lands inside a fill, whatever moved it. The fork suite asserts both separately: the nested-entry test shows the inner call reverting on the guard, with the buy meter debited by the outer fill alone and credit and `consumed` matching it, and the write-down-mid-fill tests show the reconciliation catching a credit change made from a callback.
+The two cases differ, because the guard only covers a controller call while it runs.
+
+**Inside our own take.** `buy` and `sell` hold the guard for the whole `take`, so a maker callback that takes one of the proxy's resting offers reaches `fundFill` through the strategy and reverts on the guard. The exact credit reconciliation after the take (`MidnightFacet/credit-delta-mismatch`) also rejects any credit change that lands inside it, whatever moved it. The fork suite asserts both separately: the nested-entry test shows the inner call reverting on the guard, with the buy meter debited by the outer fill alone and credit and `consumed` matching it, and the write-down-mid-fill tests show the reconciliation catching a credit change made from a callback.
+
+**Inside a maker fill.** A third party's `take` of a resting proxy offer holds no guard of ours except while `fundFill` runs. Midnight calls the taker's callback before `onSell` reaches `fundFill` on a maker sell, and after `fundFill` has returned on a maker buy, so the taker's callback runs outside the guard. From there it can take other resting proxy offers, and each of those fills reaches `fundFill` and settles. Nothing reconciles credit around a maker fill: only `buy` and `sell` check the credit change. A nested fill therefore passes the same checks as any other fill, and no more: the enabled strategy, `maxMakeOfferSize`, the strategy and market keys, the price bounds for its direction and, on an exit, the zero-debt post-condition. A nested fill that adds credit before an outer maker sell reaches `fundFill` also changes the fee per unit the outer exit's floor reads back, see [The Maker Exit Leg](#the-maker-exit-leg). The taker's callback cannot reach `buy`, `sell` or `redeem`, which need `ALLOCATOR_ROLE`, or call `fundFill` itself unless it is an enabled strategy.
 
 ### Reentrancy
 
-All interactive functions are `nonReentrant`, `fundFill` included, and the funding strategy carries its own guard so a hostile token cannot re-enter `onBuy` from either the transfer or the approval.
+All interactive functions are `nonReentrant`, `fundFill` included; the guard covers each call while it runs, not a third party's `take` around a maker fill (see above). The funding strategy carries its own guard so a hostile token cannot re-enter `onBuy` from either the transfer or the approval.
 
 ---
 
